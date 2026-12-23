@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { encodePush, fetchReceipt, fetchStatus, pushMessage } from './api'
 
-const defaultApi = 'https://message-push-open-null.netlify.app'
+const defaultApi = 'https://message-push-worker.shanxuns.workers.dev'
 const apiBase = ref(localStorage.getItem('message-push-api') || defaultApi)
 const apiDraft = ref(apiBase.value)
 const settingsOpen = ref(false)
@@ -22,6 +22,11 @@ const sendError = ref('')
 const receipts = ref([])
 const querying = ref('')
 const messageBytes = computed(() => new TextEncoder().encode(text.value).length)
+const quotaItems = computed(() => [
+  { name: 'Workers 请求', metric: status.value?.quota?.workers, unit: '次' },
+  { name: 'Durable Objects 请求', metric: status.value?.quota?.durableObjects?.requests, unit: '次' },
+  { name: 'Durable Objects 活跃时长', metric: status.value?.quota?.durableObjects?.duration, unit: 'GB-s' },
+])
 
 const receiptLabels = ['等待发送', '已写入 WSS', '设备已确认', '已过期', '离线已抛弃', '缓存已满', '推送失败', '未知']
 const receiptClass = computed(() => (value) => ['pending', 'sent', 'delivered', 'expired', 'dropped', 'dropped', 'failed', 'unknown'][value] || 'unknown')
@@ -114,18 +119,18 @@ onBeforeUnmount(() => clearInterval(timer))
   <div class="app-shell">
     <header class="topbar">
       <a class="brand" href="#">PUSH<span>.</span></a>
-      <div class="topbar-meta"><span class="live-dot"></span><span>NETLIFY / GITHUB PAGES</span><button class="text-button" @click="settingsOpen = !settingsOpen">API 设置</button></div>
+      <div class="topbar-meta"><span class="live-dot"></span><span>CLOUDFLARE / PAGES</span><button class="text-button" @click="settingsOpen = !settingsOpen">API 设置</button></div>
     </header>
 
     <main>
       <section v-if="settingsOpen" class="settings panel">
-        <label for="api-base">Netlify 服务地址</label>
-        <div class="inline-form"><input id="api-base" v-model="apiDraft" type="url" placeholder="https://message-push-open-null.netlify.app" /><button class="button primary" @click="saveApi">保存并连接</button></div>
+        <label for="api-base">Cloudflare Worker 地址</label>
+        <div class="inline-form"><input id="api-base" v-model="apiDraft" type="url" placeholder="https://message-push-worker.shanxuns.workers.dev" /><button class="button primary" @click="saveApi">保存并连接</button></div>
         <p>仅保存服务地址。页面不会保存 Render API Key、设备主密钥或设备证明。</p>
       </section>
 
       <section class="hero">
-        <div><p class="eyebrow">LIGHTWEIGHT MESSAGE DELIVERY</p><h1>消息推送控制台<span>.</span></h1><p class="hero-copy">低频、短缓存、尽力送达。服务与设备均使用最小二进制消息，静态控制台由 GitHub Pages 提供。</p></div>
+        <div><p class="eyebrow">LIGHTWEIGHT MESSAGE DELIVERY</p><h1>消息推送控制台<span>.</span></h1><p class="hero-copy">低频、短缓存、尽力送达。服务与设备均使用最小二进制消息，静态控制台由 Cloudflare Pages 提供。</p></div>
         <div class="connection-card"><div class="connection-top"><span>当前服务</span><span class="status-pill" :class="statusError ? 'bad' : status ? 'good' : 'pending'">{{ refreshing ? '连接中' : statusError ? '不可用' : status ? '正常' : '等待' }}</span></div><code>{{ apiBase }}</code><button class="button secondary full" :disabled="refreshing" @click="refreshStatus">{{ refreshing ? '等待服务响应…' : '刷新状态' }}</button></div>
       </section>
 
@@ -135,7 +140,7 @@ onBeforeUnmount(() => clearInterval(timer))
         <article class="metric panel"><p>在线设备</p><strong>{{ status?.stats.onlineDevices ?? '—' }}</strong><span>当前 WSS 连接</span></article>
         <article class="metric panel"><p>短期缓存</p><strong>{{ status?.stats.queuedMessages ?? '—' }}</strong><span>超时自动抛弃</span></article>
         <article class="metric panel"><p>累计发送</p><strong>{{ status?.stats.counters.sent ?? '—' }}</strong><span>本次服务进程</span></article>
-        <article class="metric panel"><p>今日出站估算</p><strong class="small-value">{{ status ? formatBytes(status.stats.dailyOutboundBytes) : '—' }}</strong><span>应用内计数，重启清零</span></article>
+        <article class="metric panel"><p>今日出站估算</p><strong class="small-value">{{ status ? formatBytes(status.stats.dailyOutboundBytes) : '—' }}</strong><span>按 UTC 日期累计</span></article>
       </section>
 
       <section class="dashboard-grid">
@@ -161,18 +166,27 @@ onBeforeUnmount(() => clearInterval(timer))
 
         <aside class="side-column">
           <section class="panel usage">
-            <p class="eyebrow">NETLIFY FREE PLAN</p><h2>额度状态</h2>
-            <div class="empty">Netlify Server 用量请在 Netlify 控制台查看。前端不会保存平台访问令牌。</div>
-            <div class="quota-row"><span>免费额度</span><strong>300 credits / 月</strong></div><p class="muted">小型 Server 实例每小时消耗 3 credits，持续运行约 100 小时/月；开放 WSS 会让实例保持运行。</p><a class="button secondary full" href="https://app.netlify.com/" target="_blank" rel="noopener noreferrer">打开 Netlify 控制台 ↗</a>
+            <p class="eyebrow">CLOUDFLARE FREE</p><h2>额度状态</h2>
+            <div v-if="status?.quota?.stale" class="alert error">额度数据已过期，当前显示最后一次成功查询结果。</div>
+            <div v-if="status?.quota?.reason" class="empty">Analytics 尚未配置或查询失败。固定额度已列出，配置 CF_ANALYTICS_TOKEN 后显示准实时用量。</div>
+            <div v-for="item in quotaItems" :key="item.name" class="quota-item">
+              <div class="quota-meta"><span>{{ item.name }}</span><strong>{{ item.metric?.available ? item.metric.used : '—' }} / {{ item.metric?.limit }}</strong></div>
+              <div class="progress"><span :style="{ width: `${item.metric?.available ? item.metric.percent : 0}%` }"></span></div>
+              <p class="muted">{{ item.metric?.available ? `剩余 ${item.metric.remaining} ${item.unit}` : '用量数据不可用' }}</p>
+            </div>
+            <div class="quota-row"><span>Pages 构建</span><strong>{{ status?.quota?.pages.used ?? '—' }} / {{ status?.quota?.pages.buildLimit ?? 500 }}</strong></div>
+            <p class="muted">静态资源请求免费且不限量。Workers 与 DO 每日 UTC 00:00 重置。</p>
+            <p v-if="status?.quota?.updatedAt" class="muted">同步：{{ formatTime(status.quota.updatedAt) }}<br />下次重置：{{ formatTime(status.quota.nextReset) }}</p>
+            <a class="button secondary full" href="https://dash.cloudflare.com/" target="_blank" rel="noopener noreferrer">打开 Cloudflare 控制台 ↗</a>
           </section>
 
-          <section class="panel service-details"><p class="eyebrow">SERVICE DETAILS</p><h2>运行信息</h2><dl><div><dt>服务版本</dt><dd>{{ status?.service.version ?? '—' }}</dd></div><div><dt>服务运行</dt><dd>{{ status ? `${status.stats.uptimeSeconds} 秒` : '—' }}</dd></div><div><dt>活动连接</dt><dd>{{ status?.stats.activeSockets ?? '—' }}</dd></div><div><dt>过期消息</dt><dd>{{ status?.stats.counters.expired ?? '—' }}</dd></div><div><dt>抛弃消息</dt><dd>{{ status?.stats.counters.dropped ?? '—' }}</dd></div><div><dt>最后同步</dt><dd>{{ formatTime(lastStatusAt) }}</dd></div></dl></section>
+          <section class="panel service-details"><p class="eyebrow">SERVICE DETAILS</p><h2>运行信息</h2><dl><div><dt>服务版本</dt><dd>{{ status?.service.version ?? '—' }}</dd></div><div><dt>服务运行</dt><dd>{{ status ? '随实例休眠' : '—' }}</dd></div><div><dt>活动连接</dt><dd>{{ status?.stats.activeSockets ?? '—' }}</dd></div><div><dt>过期消息</dt><dd>{{ status?.stats.counters.expired ?? '—' }}</dd></div><div><dt>抛弃消息</dt><dd>{{ status?.stats.counters.dropped ?? '—' }}</dd></div><div><dt>最后同步</dt><dd>{{ formatTime(lastStatusAt) }}</dd></div></dl></section>
 
           <section class="panel principles"><p class="eyebrow">DELIVERY POLICY</p><h2>投递原则</h2><ul><li>在线即发</li><li>离线短存，默认 60 秒</li><li>超时即弃，允许丢失</li><li>无数据库，无厂商推送</li><li>单实例 Render 部署</li></ul></section>
         </aside>
       </section>
     </main>
 
-    <footer><span>MESSAGE PUSH / BINARY OVER WSS</span><div><a href="https://github.com/open-null-hk/message-push-render" target="_blank" rel="noopener noreferrer">后端</a><a href="https://github.com/open-null-hk/message-push-web" target="_blank" rel="noopener noreferrer">前端</a><a href="https://github.com/open-null-hk/message-push-android" target="_blank" rel="noopener noreferrer">Android</a></div></footer>
+    <footer><span>MESSAGE PUSH / BINARY OVER WSS</span><div><a href="https://github.com/open-null-hk/message-push-worker" target="_blank" rel="noopener noreferrer">后端</a><a href="https://github.com/open-null-hk/message-push-web" target="_blank" rel="noopener noreferrer">前端</a><a href="https://github.com/open-null-hk/message-push-android" target="_blank" rel="noopener noreferrer">Android</a></div></footer>
   </div>
 </template>
