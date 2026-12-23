@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { encodePush, fetchReceipt, fetchStatus, pushMessage } from './api'
 
-const defaultApi = 'https://message-push-render.onrender.com'
+const defaultApi = 'https://message-push-open-null.netlify.app'
 const apiBase = ref(localStorage.getItem('message-push-api') || defaultApi)
 const apiDraft = ref(apiBase.value)
 const settingsOpen = ref(false)
@@ -114,13 +114,13 @@ onBeforeUnmount(() => clearInterval(timer))
   <div class="app-shell">
     <header class="topbar">
       <a class="brand" href="#">PUSH<span>.</span></a>
-      <div class="topbar-meta"><span class="live-dot"></span><span>RENDER / GITHUB PAGES</span><button class="text-button" @click="settingsOpen = !settingsOpen">API 设置</button></div>
+      <div class="topbar-meta"><span class="live-dot"></span><span>NETLIFY / GITHUB PAGES</span><button class="text-button" @click="settingsOpen = !settingsOpen">API 设置</button></div>
     </header>
 
     <main>
       <section v-if="settingsOpen" class="settings panel">
-        <label for="api-base">Render 服务地址</label>
-        <div class="inline-form"><input id="api-base" v-model="apiDraft" type="url" placeholder="https://message-push-render.onrender.com" /><button class="button primary" @click="saveApi">保存并连接</button></div>
+        <label for="api-base">Netlify 服务地址</label>
+        <div class="inline-form"><input id="api-base" v-model="apiDraft" type="url" placeholder="https://message-push-open-null.netlify.app" /><button class="button primary" @click="saveApi">保存并连接</button></div>
         <p>仅保存服务地址。页面不会保存 Render API Key、设备主密钥或设备证明。</p>
       </section>
 
@@ -161,10 +161,9 @@ onBeforeUnmount(() => clearInterval(timer))
 
         <aside class="side-column">
           <section class="panel usage">
-            <p class="eyebrow">RENDER FREE TIER</p><h2>额度状态</h2>
-            <template v-if="status?.bandwidth.available"><div class="usage-number"><strong>{{ status.bandwidth.usedGB }}</strong><span>/ 5 GB</span></div><div class="progress"><span :style="{ width: `${Math.min(100, status.bandwidth.percent)}%` }"></span></div><div class="usage-meta"><span>剩余约 {{ status.bandwidth.remainingGB }} GB</span><span>{{ status.bandwidth.percent }}%</span></div><p class="muted">数据更新于 {{ formatTime(status.bandwidth.updatedAt) }}。Metrics 可能存在延迟。</p></template>
-            <div v-else class="empty">带宽指标尚未配置。可在 Render 中设置 RENDER_API_KEY 和 RENDER_SERVICE_ID。</div>
-            <div class="quota-row"><span>实例小时</span><strong>750 小时 / 月</strong></div><p class="muted">公开 API 无法可靠查询剩余实例小时，请以 Render 控制台为准。</p><a class="button secondary full" href="https://dashboard.render.com/" target="_blank" rel="noopener noreferrer">打开 Render 控制台 ↗</a>
+            <p class="eyebrow">NETLIFY FREE PLAN</p><h2>额度状态</h2>
+            <div class="empty">Netlify Server 用量请在 Netlify 控制台查看。前端不会保存平台访问令牌。</div>
+            <div class="quota-row"><span>免费额度</span><strong>300 credits / 月</strong></div><p class="muted">小型 Server 实例每小时消耗 3 credits，持续运行约 100 小时/月；开放 WSS 会让实例保持运行。</p><a class="button secondary full" href="https://app.netlify.com/" target="_blank" rel="noopener noreferrer">打开 Netlify 控制台 ↗</a>
           </section>
 
           <section class="panel service-details"><p class="eyebrow">SERVICE DETAILS</p><h2>运行信息</h2><dl><div><dt>服务版本</dt><dd>{{ status?.service.version ?? '—' }}</dd></div><div><dt>服务运行</dt><dd>{{ status ? `${status.stats.uptimeSeconds} 秒` : '—' }}</dd></div><div><dt>活动连接</dt><dd>{{ status?.stats.activeSockets ?? '—' }}</dd></div><div><dt>过期消息</dt><dd>{{ status?.stats.counters.expired ?? '—' }}</dd></div><div><dt>抛弃消息</dt><dd>{{ status?.stats.counters.dropped ?? '—' }}</dd></div><div><dt>最后同步</dt><dd>{{ formatTime(lastStatusAt) }}</dd></div></dl></section>
